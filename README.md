@@ -38,6 +38,7 @@ go build -o opslymd .
 | `opslymd file.md` | Render a file |
 | `opslymd a.md b.md` | Render several files in order |
 | `opslymd main.go` | Print a non-Markdown file like `cat`, syntax-coloured when colors are on |
+| `opslymd ~/.ssh/config` | Files without an extension are recognised by name or `#!` line |
 | `cat file.md \| opslymd` | Render standard input |
 | `opslymd --width 80 file.md` | Wrap at 80 columns (default: terminal width, max 120) |
 | `opslymd --reveal file.md` | Show the contents of secure fences |

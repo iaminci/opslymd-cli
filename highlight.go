@@ -1,7 +1,6 @@
 package main
 
 import (
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -29,10 +28,12 @@ func styleForToken(t chroma.TokenType) Style {
 		return Style{Fg: "90"}
 	case t == chroma.LiteralStringRegex:
 		return Style{Fg: "31"}
-	case t.InCategory(chroma.LiteralString):
-		return Style{Fg: "32"}
-	case t.InCategory(chroma.LiteralNumber):
+	// Numbers and strings share the Literal category: pick out numbers by
+	// sub-category first, and treat every other literal as a string.
+	case t == chroma.LiteralNumber, t.InSubCategory(chroma.LiteralNumber), t == chroma.LiteralDate:
 		return Style{Fg: "33"}
+	case t.InCategory(chroma.Literal):
+		return Style{Fg: "32"}
 	case t.InCategory(chroma.Comment):
 		if t == chroma.CommentPreproc || t == chroma.CommentPreprocFile {
 			return Style{Fg: "90"}
@@ -97,13 +98,17 @@ func highlightCode(code, lang string) []Line {
 	return lines
 }
 
+// keyLexers lists lexers that emit NameOther for configuration keys; elsewhere
+// NameOther is an ordinary identifier and stays unstyled.
+var keyLexers = map[string]bool{"TOML": true}
+
 var fileControlChars = regexp.MustCompile("[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]")
 
 // highlightFile colours a non-Markdown file for display, keeping its text byte-for-byte
 // (tabs and all) apart from stripping control characters that could drive the terminal.
-// ok is false when no lexer matches the file name, so callers can print it unchanged.
+// ok is false when no lexer fits the file, so callers can print it unchanged.
 func highlightFile(path string, data []byte) (out string, ok bool) {
-	lexer := lexers.Match(filepath.Base(path))
+	lexer := lexerForFile(path, data)
 	if lexer == nil {
 		return "", false
 	}
@@ -117,6 +122,9 @@ func highlightFile(path string, data []byte) (out string, ok bool) {
 	for _, tok := range iterator.Tokens() {
 		value := fileControlChars.ReplaceAllString(tok.Value, "")
 		style := styleForToken(tok.Type)
+		if tok.Type == chroma.NameOther && keyLexers[lexer.Config().Name] {
+			style = Style{Fg: "36"}
+		}
 		// Colour each line separately so a pager or `head` never cuts a style mid-run.
 		for i, part := range strings.Split(value, "\n") {
 			if i > 0 {
