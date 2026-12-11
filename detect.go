@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -133,14 +134,102 @@ func shebangLexer(data []byte) chroma.Lexer {
 	return nil
 }
 
-// lexerForFile picks the lexer for a non-Markdown file: well-known names first, then
-// chroma's file-name patterns, then the shebang line. It returns nil when nothing
-// fits, so the file is printed unchanged.
+// dirLexers maps "<parent directory>/<file name>" to a lexer name, for tools that
+// keep an extensionless file in a well-known folder.
+var dirLexers = map[string]string{
+	".kube/config":     "yaml",
+	".aws/config":      "ini",
+	".aws/credentials": "ini",
+	".git/config":      "ini",
+	"git/config":       "ini",
+	".docker/config":   "json",
+	".cargo/config":    "toml",
+}
+
+var (
+	yamlLine = regexp.MustCompile(`^\s*(?:-\s+)?(?:[\w./-]+|"[^"]*"|'[^']*'):(?:\s|$)|^\s*-\s+\S|^---\s*$|^\.\.\.\s*$`)
+	iniHead  = regexp.MustCompile(`^\s*\[[^\]]+\]\s*$`)
+	iniLine  = regexp.MustCompile(`^\s*[\w.-]+\s*=`)
+)
+
+// significantLines returns up to max non-blank, non-comment lines from the start of data.
+func significantLines(data []byte, max int) []string {
+	if len(data) > 64<<10 {
+		data = data[:64<<10]
+	}
+	var out []string
+	for _, line := range strings.Split(string(data), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, ";") {
+			continue
+		}
+		out = append(out, strings.TrimRight(line, "\r"))
+		if len(out) == max {
+			break
+		}
+	}
+	return out
+}
+
+// sniffLexer recognises JSON, XML, YAML and INI by content, for files whose name
+// says nothing. It is deliberately strict: every sampled line has to fit the format.
+func sniffLexer(data []byte) chroma.Lexer {
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" {
+		return nil
+	}
+	switch {
+	case (trimmed[0] == '{' || trimmed[0] == '[') && json.Valid([]byte(trimmed)):
+		return lexers.Get("json")
+	case strings.HasPrefix(trimmed, "<?xml"):
+		return lexers.Get("xml")
+	}
+
+	lines := significantLines(data, 40)
+	if len(lines) == 0 {
+		return nil
+	}
+	if iniHead.MatchString(lines[0]) {
+		for _, line := range lines[1:] {
+			if !iniHead.MatchString(line) && !iniLine.MatchString(line) {
+				return nil
+			}
+		}
+		return lexers.Get("ini")
+	}
+	// A single "word: text" line is as likely prose as YAML, so ask for more.
+	if len(lines) < 2 {
+		return nil
+	}
+	keys := 0
+	for _, line := range lines {
+		if !yamlLine.MatchString(line) {
+			return nil
+		}
+		if strings.Contains(line, ":") {
+			keys++
+		}
+	}
+	if keys == 0 {
+		return nil
+	}
+	return lexers.Get("yaml")
+}
+
+// lexerForFile picks the lexer for a non-Markdown file: well-known names and folders
+// first, then chroma's file-name patterns, the shebang line, and last the content
+// itself. It returns nil when nothing fits, so the file is printed unchanged.
 func lexerForFile(path string, data []byte) chroma.Lexer {
 	if isSSHConfig(path) {
 		return sshConfigLexer
 	}
 	base := filepath.Base(path)
+	inDir := strings.ToLower(filepath.Base(filepath.Dir(path)) + "/" + base)
+	if name, ok := dirLexers[inDir]; ok {
+		if l := lexers.Get(name); l != nil {
+			return l
+		}
+	}
 	if name, ok := lexerNames[strings.ToLower(base)]; ok {
 		if name == "" {
 			return nil
@@ -152,5 +241,8 @@ func lexerForFile(path string, data []byte) chroma.Lexer {
 	if l := lexers.Match(base); l != nil {
 		return l
 	}
-	return shebangLexer(data)
+	if l := shebangLexer(data); l != nil {
+		return l
+	}
+	return sniffLexer(data)
 }

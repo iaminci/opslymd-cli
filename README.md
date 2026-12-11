@@ -57,7 +57,7 @@ opslymd [options] [file ...]
 | `opslymd --no-color README.md > preview.txt` | Save the terminal rendering as plain text. |
 | `opslymd main.go` | Print a source file with syntax highlighting when color is enabled. |
 
-File extensions `.md`, `.markdown`, `.mdown`, `.mkd`, and `.mdx` are recognized as Markdown, regardless of case. For other files, `opslymd` works like `cat` and adds highlighting when color is enabled and it recognizes the extension, filename, or shebang. This includes extensionless files such as `Brewfile` and `~/.ssh/config`.
+File extensions `.md`, `.markdown`, `.mdown`, `.mkd`, and `.mdx` are recognized as Markdown, regardless of case. For other files, `opslymd` works like `cat` and adds highlighting when color is enabled and it recognizes the extension, filename, or shebang. This includes extensionless files such as `Brewfile`, `~/.ssh/config`, and `~/.kube/config`. When the name gives nothing away, it checks whether the content is JSON, YAML, INI, or XML.
 
 With no file arguments, `opslymd` reads piped or redirected input as Markdown. Run `opslymd -- -notes.md` to read a filename that begins with a dash.
 
