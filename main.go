@@ -63,6 +63,11 @@ func parseWidth(value string, ok bool) int {
 	return n
 }
 
+func fileExists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
 func parseArgs(argv []string) args {
 	var a args
 	boolPtr := func(b bool) *bool { return &b }
@@ -88,7 +93,7 @@ func parseArgs(argv []string) args {
 			} else {
 				a.width = parseWidth("", false)
 			}
-		case strings.HasPrefix(arg, "--width="):
+		case strings.HasPrefix(arg, "--width=") && !fileExists(arg):
 			a.width = parseWidth(strings.TrimPrefix(arg, "--width="), true)
 		case arg == "--reveal":
 			a.reveal = true
@@ -97,6 +102,12 @@ func parseArgs(argv []string) args {
 		case arg == "--no-color":
 			a.color = boolPtr(false)
 		default:
+			// Not an option we know: if a file has this name (say "--- notes.txt"),
+			// the user means the file.
+			if fileExists(arg) {
+				a.files = append(a.files, arg)
+				continue
+			}
 			fail(fmt.Sprintf("unknown option '%s'", arg))
 		}
 	}
