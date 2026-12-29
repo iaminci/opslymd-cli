@@ -15,7 +15,7 @@ import (
 )
 
 // version is overridden at build time: go build -ldflags "-X main.version=1.2.3".
-var version = "0.2.4"
+var version = "0.2.5"
 
 const (
 	maxAutoWidth  = 120
@@ -174,6 +174,7 @@ func main() {
 	}
 	opts := renderOptions{width: width, color: shouldUseColor(a.color), reveal: a.reveal}
 
+	stdoutTTY := term.IsTerminal(int(os.Stdout.Fd()))
 	failed := false
 	printed := 0
 	for _, file := range a.files {
@@ -192,14 +193,19 @@ func main() {
 
 		// Only Markdown files are rendered; anything else is printed as-is, like cat.
 		if file != "-" && !isMarkdown(file) {
+			out := string(data)
 			if opts.color {
 				if colored, ok := highlightFile(file, data); ok {
-					write(colored)
-					printed++
-					continue
+					out = colored
 				}
 			}
-			write(string(data))
+			write(out)
+			// On a terminal, finish a file that lacks a final newline so the shell
+			// prompt starts on its own line (zsh otherwise marks the gap with "%").
+			// Piped or redirected output stays byte-for-byte.
+			if stdoutTTY && out != "" && !strings.HasSuffix(out, "\n") {
+				write("\n")
+			}
 			printed++
 			continue
 		}
